@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-from types import SimpleNamespace
 
 import bittensor as bt
 import os
@@ -21,12 +20,6 @@ def add_args(cls, parser: argparse.ArgumentParser) -> None:
     bt.Axon.add_args(parser)
     
     parser.add_argument("--netuid", type=int, help="Subnet netuid", default=126)
-    parser.add_argument(
-        "--neuron.name",
-        type=str,
-        default=getattr(cls, "neuron_type", "neuron"),
-        help="Neuron name used for local logging/checkpoint paths.",
-    )
     
     parser.add_argument(
         "--neuron.device",
@@ -84,7 +77,7 @@ def add_args(cls, parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--neuron.timeout",
         type=float,
-        default=180.0,
+        default=60.0,
         help="Timeout in seconds for each validator to miner query.",
     )
     parser.add_argument(
@@ -170,53 +163,9 @@ def add_miner_args(cls, parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _ensure_neuron_config(cls, config: "bt.Config") -> None:
-    env_netuid = os.getenv("NETUID")
-    if getattr(config, "netuid", None) is None:
-        config.netuid = int(env_netuid) if env_netuid else 126
-
-    if getattr(config, "wallet", None) is None:
-        config.wallet = SimpleNamespace()
-    wallet_defaults = {
-        "name": os.getenv("WALLET_NAME"),
-        "hotkey": os.getenv("HOTKEY"),
-        "path": os.getenv("WALLET_PATH"),
-    }
-    for key, value in wallet_defaults.items():
-        current = getattr(config.wallet, key, None)
-        if value and (current is None or current == "default"):
-            setattr(config.wallet, key, value)
-
-    if getattr(config, "subtensor", None) is None:
-        config.subtensor = SimpleNamespace()
-    env_network = os.getenv("NETWORK")
-    if env_network and not getattr(config.subtensor, "network", None):
-        config.subtensor.network = env_network
-
-    if getattr(config, "neuron", None) is None:
-        config.neuron = SimpleNamespace()
-
-    defaults = {
-        "name": getattr(cls, "neuron_type", "neuron"),
-        "device": "cpu",
-        "epoch_length": 50,
-        "disable_set_weights": False,
-        "wait_for_inclusion": True,
-        "wait_for_finalization": True,
-        "moving_average_alpha": 0.05,
-        "num_concurrent_forwards": 1,
-        "timeout": 180.0,
-        "axon_off": False,
-    }
-    for key, value in defaults.items():
-        if not hasattr(config.neuron, key) or getattr(config.neuron, key) is None:
-            setattr(config.neuron, key, value)
-
-
 
 def check_config(cls, config: "bt.Config"):
     r"""Checks/validates the config namespace object."""
-    _ensure_neuron_config(cls, config)
     full_path = os.path.expanduser(
         "{}/{}/{}/netuid{}/{}".format(
             config.logging.logging_dir,  # TODO: change from ~/.bittensor/miners to ~/.bittensor/neurons
@@ -241,4 +190,27 @@ def check_config(cls, config: "bt.Config"):
 def config(cls) -> bt.Config:
     parser = argparse.ArgumentParser()
     cls.add_args(parser)
-    return bt.Config(parser=parser)
+    cfg = bt.Config(parser=parser)
+    # bittensor 10.x's Config(parser=...) only captures its OWN args (subtensor/
+    # wallet/axon/logging) and drops the repo's custom args -- both top-level
+    # (--netuid) and dotted (--neuron.*). Without this, config.netuid is None
+    # (=> metagraph(None) WASM-traps) and config.neuron is None. Merge the full
+    # parsed namespace back in, nesting dotted names into sub-configs.
+    ns, _ = parser.parse_known_args()
+    for k, v in vars(ns).items():
+        if v is None:
+            continue
+        if "." in k:
+            head, tail = k.split(".", 1)
+            sub = cfg.get(head)
+            if sub is None:
+                sub = bt.Config()
+                setattr(cfg, head, sub)
+            setattr(sub, tail, v)          # override: use the actually-parsed CLI value
+        else:
+            setattr(cfg, k, v)             # override (e.g. --netuid)
+    if cfg.get("neuron") is None:
+        cfg.neuron = bt.Config()
+    if getattr(cfg.neuron, "name", None) is None:
+        cfg.neuron.name = "miner"
+    return cfg

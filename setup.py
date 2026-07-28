@@ -36,11 +36,8 @@ def read_requirements(file_path: str):
 requirements = read_requirements("requirements.txt")
 here = path.abspath(path.dirname(__file__))
 
-readme_path = path.join(here, "README.md")
-long_description = ""
-if path.exists(readme_path):
-    with open(readme_path, encoding="utf-8") as readme:
-        long_description = readme.read()
+with open(path.join(here, "README.md"), encoding="utf-8") as readme:
+    long_description = readme.read()
 
 with codecs.open(
     os.path.join(here, "poker44/__init__.py"), encoding="utf-8"
