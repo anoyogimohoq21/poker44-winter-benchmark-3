@@ -196,20 +196,28 @@ class BaseMinerNeuron(BaseNeuron):
         # This loop maintains the miner's operations until intentionally stopped.
         try:
             while not self.should_exit:
-                while (
-                    self.block - self.metagraph.last_update[self.uid]
-                    < self.config.neuron.epoch_length
-                ):
-                    # Wait before checking again.
-                    time.sleep(1)
+                try:
+                    while (
+                        self.block - self.metagraph.last_update[self.uid]
+                        < self.config.neuron.epoch_length
+                    ):
+                        # Wait before checking again.
+                        time.sleep(1)
 
-                    # Check if we should exit.
-                    if self.should_exit:
-                        break
+                        # Check if we should exit.
+                        if self.should_exit:
+                            break
 
-                # Sync metagraph and potentially set weights.
-                self.sync()
-                self.step += 1
+                    # Sync metagraph and potentially set weights.
+                    self.sync()
+                    self.step += 1
+                except KeyboardInterrupt:
+                    raise
+                except Exception:
+                    # Chain/RPC hiccups must not terminate the sync loop -- a dead loop leaves the metagraph permanently
+                    # stale while the axon keeps serving. Log, back off, retry.
+                    bt.logging.error(traceback.format_exc())
+                    time.sleep(30)
 
         # If someone intentionally stops the miner, it'll safely terminate operations.
         except KeyboardInterrupt:

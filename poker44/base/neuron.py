@@ -163,16 +163,40 @@ class BaseNeuron(ABC):
             time.sleep(5)
 
     def check_registered(self):
-        # --- Check for registration.
-        if not self.subtensor.is_hotkey_registered(
-            netuid=self.config.netuid,
-            hotkey_ss58=self.wallet.hotkey.ss58_address,
-        ):
-            bt.logging.error(
-                f"Wallet: {self.wallet} is not registered on netuid {self.config.netuid}."
-                f" Please register the hotkey using `btcli subnets register` before trying again"
-            )
-            exit()
+        """Registration guard hardened against transient RPC failures.
+
+        The public endpoint rate-limits bursts of connections; bittensor
+        swallows failed registration queries into ``False``, and a single
+        false negative here used to raise SystemExit inside the background
+        sync thread -- killing the sync loop while the axon kept serving a
+        permanently stale metagraph. A negative now has to survive several
+        re-checks (with backoff) before it is treated as a real
+        de-registration, and a confirmed negative hard-exits the whole
+        process so the supervisor restarts it cleanly.
+        """
+        attempts = 6
+        for attempt in range(1, attempts + 1):
+            try:
+                if self.subtensor.is_hotkey_registered(
+                    netuid=self.config.netuid,
+                    hotkey_ss58=self.wallet.hotkey.ss58_address,
+                ):
+                    return
+                bt.logging.warning(
+                    f"Registration check negative on netuid {self.config.netuid} "
+                    f"(attempt {attempt}/{attempts}); re-verifying before acting."
+                )
+            except Exception as err:
+                bt.logging.warning(
+                    f"Registration check errored ({err}); attempt {attempt}/{attempts}."
+                )
+            if attempt < attempts:
+                time.sleep(min(15 * attempt, 60))
+        bt.logging.error(
+            f"Wallet: {self.wallet} is not registered on netuid {self.config.netuid}."
+            f" Please register the hotkey using `btcli subnets register` before trying again"
+        )
+        os._exit(1)
 
     def should_sync_metagraph(self):
         """
