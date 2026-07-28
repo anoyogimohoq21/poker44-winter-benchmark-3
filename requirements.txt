@@ -1,9 +1,11 @@
-# poker44-rank-detector-b runtime dependencies.
-# CRITICAL: bittensor must stay >=9,<10 — bt 10.x drops the subnet's custom
-# argparse namespaces (config.neuron becomes None and the miner crash-loops).
-bittensor>=9,<10
-async-substrate-interface>=1.6,<2
-scalecodec==1.2.11
+# poker44-knight-3 runtime dependencies.
+# CRITICAL: bittensor 10.x is required -- the mid-2026 chain runtime wraps
+# SubnetId in a newtype composite that async-substrate-interface < 2 cannot
+# encode (bt 9.x hard-depends on asi 1.x and crash-loops on metagraph init).
+# asi 2.x ships the cyscale codec; do NOT install py-scale-codec/scalecodec
+# next to it (same namespace, import-time conflict).
+bittensor>=10,<11
+async-substrate-interface>=2,<3
 pydantic>=2.6
 requests>=2.31
 python-dotenv>=1.0

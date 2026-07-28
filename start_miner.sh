@@ -43,4 +43,5 @@ exec "$PYBIN" model/poker44_miner.py \
   --wallet.hotkey "$POKER44_WALLET_HOTKEY" \
   --subtensor.network "$NETWORK" \
   --axon.port "$POKER44_AXON_PORT" \
-  --blacklist.force_validator_permit
+  --blacklist.force_validator_permit \
+  --logging.info
